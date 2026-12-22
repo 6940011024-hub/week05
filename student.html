@@ -1,0 +1,580 @@
+
+
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ระบบจัดการนักศึกษา</title>
+
+  <style>
+    body {
+      font-family: Tahoma, sans-serif;
+      background: #f1f8f5;
+      color: #1c2e29;
+      padding: 32px;
+      max-width: 860px;
+      margin: auto;
+    }
+
+    h1 { color: #0a5340; }
+
+    input, select {
+      padding: 10px;
+      margin: 6px 0;
+      border: 1px solid #d5e2dc;
+      border-radius: 8px;
+    }
+
+    button {
+      padding: 10px 18px;
+      color: white;
+      background: #0e6e54;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    button:hover { background: #09533f; }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .ghost {
+      background: #777;
+    }
+
+    .del {
+      background: #c0392b;
+    }
+
+    .mini {
+      padding: 6px 10px;
+      margin: 2px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 9px;
+      border-bottom: 1px solid #eef3f0;
+    }
+
+    th {
+      background: #f6fbf8;
+      color: #0a5340;
+    }
+
+    #status {
+      margin-top: 12px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>ระบบจัดการนักศึกษา</h1>
+
+  <h2 id="formTitle">เพิ่มข้อมูลนักศึกษา</h2>
+
+  <input type="hidden" id="editId">
+
+  <div>
+    <input
+      id="student_id"
+      type="text"
+      placeholder="รหัสนักศึกษา"
+    >
+  </div>
+
+  <div>
+    <input
+      id="full_name"
+      type="text"
+      placeholder="ชื่อ-สกุล"
+    >
+  </div>
+
+  <div>
+    <select id="gender">
+      <option value="ชาย">ชาย</option>
+      <option value="หญิง">หญิง</option>
+    </select>
+  </div>
+
+  <div>
+    <select id="major_id">
+      <option value="">— เลือกสาขา —</option>
+    </select>
+  </div>
+
+  <button type="button" id="saveBtn">
+    บันทึก
+  </button>
+
+  <button type="button" class="ghost" id="clearBtn">
+    ล้างฟอร์ม
+  </button>
+
+  <p id="status">กำลังเชื่อมต่อฐานข้อมูล...</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>รหัส</th>
+          <th>ชื่อ-สกุล</th>
+          <th>เพศ</th>
+          <th>สาขา</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+
+      <tbody id="tbody">
+        <tr>
+          <td colspan="5">กำลังโหลดข้อมูล...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+
+  <!-- เชื่อมต่อ Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+
+    // =================================
+    // 1. เชื่อมต่อฐานข้อมูล
+    // =================================
+
+    const SUPABASE_URL =
+      "https://uhhnnynxkniwdpgcxeen.supabase.co";
+
+    const SUPABASE_KEY =
+      "sb_publishable_ARxjP6TFv-LPZ345w1JWBQ_Xr1S2WZP";
+
+    const db = supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY
+    );
+
+    const $ = id => document.getElementById(id);
+
+
+    // =================================
+    // 2. แสดงข้อความสถานะ
+    // =================================
+
+    function setStatus(message, success = true) {
+      $("status").textContent = message;
+      $("status").style.color =
+        success ? "green" : "red";
+    }
+
+
+    // =================================
+    // 3. โหลดรายชื่อสาขา
+    // =================================
+
+    async function loadMajors() {
+
+      const { data, error } = await db
+        .from("majors")
+        .select("major_id, major_name")
+        .order("major_id");
+
+      if (error) {
+        setStatus(
+          "โหลดสาขาไม่ได้: " + error.message,
+          false
+        );
+        return false;
+      }
+
+      const select = $("major_id");
+
+      select.innerHTML = "";
+
+      const first = document.createElement("option");
+      first.value = "";
+      first.textContent = "— เลือกสาขา —";
+
+      select.appendChild(first);
+
+      data.forEach(major => {
+
+        const option = document.createElement("option");
+
+        option.value = major.major_id;
+        option.textContent = major.major_name;
+
+        select.appendChild(option);
+
+      });
+
+      return true;
+    }
+
+
+    // =================================
+    // 4. โหลดข้อมูลนักศึกษา
+    // =================================
+
+    async function loadStudents() {
+
+      const { data, error } = await db
+        .from("students")
+        .select(`
+          student_id,
+          full_name,
+          gender,
+          major_id,
+          majors(major_name)
+        `)
+        .order("student_id");
+
+      const tbody = $("tbody");
+
+      tbody.innerHTML = "";
+
+      if (error) {
+
+        setStatus(
+          "โหลดนักศึกษาไม่ได้: " + error.message,
+          false
+        );
+
+        return false;
+      }
+
+      if (!data || data.length === 0) {
+
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+
+        td.colSpan = 5;
+        td.textContent = "ยังไม่มีข้อมูลนักศึกษา";
+
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+
+        return true;
+      }
+
+      data.forEach(student => {
+
+        const tr = document.createElement("tr");
+
+        const values = [
+          student.student_id,
+          student.full_name,
+          student.gender || "",
+          student.majors
+            ? student.majors.major_name
+            : "-"
+        ];
+
+        values.forEach(value => {
+
+          const td = document.createElement("td");
+
+          td.textContent = value ?? "";
+
+          tr.appendChild(td);
+
+        });
+
+        const actionTd = document.createElement("td");
+
+        // ปุ่มแก้ไข
+        const editBtn = document.createElement("button");
+
+        editBtn.textContent = "แก้ไข";
+        editBtn.className = "mini ghost";
+
+        editBtn.addEventListener("click", () => {
+          editStudent(student.student_id);
+        });
+
+        // ปุ่มลบ
+        const deleteBtn = document.createElement("button");
+
+        deleteBtn.textContent = "ลบ";
+        deleteBtn.className = "mini del";
+
+        deleteBtn.addEventListener("click", () => {
+          deleteStudent(student.student_id);
+        });
+
+        actionTd.appendChild(editBtn);
+        actionTd.appendChild(deleteBtn);
+
+        tr.appendChild(actionTd);
+
+        tbody.appendChild(tr);
+
+      });
+
+      return true;
+    }
+
+
+    // =================================
+    // 5. บันทึกข้อมูลนักศึกษา
+    // =================================
+
+    async function saveStudent() {
+
+      const editId = $("editId").value;
+
+      const record = {
+
+        student_id: $("student_id").value.trim(),
+
+        full_name: $("full_name").value.trim(),
+
+        gender: $("gender").value,
+
+        major_id: $("major_id").value || null
+
+      };
+
+      if (!record.student_id || !record.full_name) {
+
+        setStatus(
+          "กรุณากรอกรหัสนักศึกษาและชื่อ-สกุล",
+          false
+        );
+
+        return;
+      }
+
+      if (!record.major_id) {
+
+        setStatus("กรุณาเลือกสาขา", false);
+
+        return;
+      }
+
+      $("saveBtn").disabled = true;
+
+      try {
+
+        let result;
+
+        if (editId) {
+
+          result = await db
+            .from("students")
+            .update({
+              full_name: record.full_name,
+              gender: record.gender,
+              major_id: record.major_id
+            })
+            .eq("student_id", editId);
+
+        } else {
+
+          result = await db
+            .from("students")
+            .insert(record);
+
+        }
+
+        if (result.error) {
+
+          setStatus(
+            "บันทึกไม่สำเร็จ: " + result.error.message,
+            false
+          );
+
+          return;
+        }
+
+        setStatus(
+          editId
+            ? "แก้ไขข้อมูลเรียบร้อยแล้ว ✓"
+            : "เพิ่มข้อมูลเรียบร้อยแล้ว ✓"
+        );
+
+        resetForm();
+
+        await loadStudents();
+
+      } catch (err) {
+
+        setStatus(
+          "เกิดข้อผิดพลาด: " + err.message,
+          false
+        );
+
+      } finally {
+
+        $("saveBtn").disabled = false;
+
+      }
+    }
+
+
+    // =================================
+    // 6. แก้ไขข้อมูลนักศึกษา
+    // =================================
+
+    async function editStudent(id) {
+
+      const { data, error } = await db
+        .from("students")
+        .select("*")
+        .eq("student_id", id)
+        .single();
+
+      if (error) {
+
+        setStatus(
+          "ค้นหาข้อมูลไม่ได้: " + error.message,
+          false
+        );
+
+        return;
+      }
+
+      $("editId").value = data.student_id;
+
+      $("student_id").value = data.student_id;
+
+      $("student_id").disabled = true;
+
+      $("full_name").value = data.full_name;
+
+      $("gender").value = data.gender || "ชาย";
+
+      $("major_id").value = data.major_id || "";
+
+      $("formTitle").textContent =
+        "แก้ไขนักศึกษา รหัส " + data.student_id;
+
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+      });
+
+    }
+
+
+    // =================================
+    // 7. ล้างฟอร์ม
+    // =================================
+
+    function resetForm() {
+
+      $("editId").value = "";
+
+      $("student_id").disabled = false;
+
+      $("student_id").value = "";
+
+      $("full_name").value = "";
+
+      $("gender").value = "ชาย";
+
+      $("major_id").value = "";
+
+      $("formTitle").textContent =
+        "เพิ่มข้อมูลนักศึกษา";
+
+      $("status").textContent = "";
+
+    }
+
+
+    // =================================
+    // 8. ลบข้อมูลนักศึกษา
+    // =================================
+
+    async function deleteStudent(id) {
+
+      if (!confirm("ยืนยันลบรหัส " + id + " ?")) {
+        return;
+      }
+
+      const { error } = await db
+        .from("students")
+        .delete()
+        .eq("student_id", id);
+
+      if (error) {
+
+        setStatus(
+          "ลบข้อมูลไม่ได้: " + error.message,
+          false
+        );
+
+        return;
+      }
+
+      setStatus("ลบข้อมูลเรียบร้อยแล้ว ✓");
+
+      await loadStudents();
+
+    }
+
+
+    // =================================
+    // 9. กำหนดการทำงานของปุ่ม
+    // =================================
+
+    $("saveBtn").addEventListener(
+      "click",
+      saveStudent
+    );
+
+    $("clearBtn").addEventListener(
+      "click",
+      resetForm
+    );
+
+
+    // =================================
+    // 10. เริ่มต้นระบบ
+    // =================================
+
+    async function init() {
+
+      try {
+
+        const majorsLoaded = await loadMajors();
+
+        const studentsLoaded = await loadStudents();
+
+        if (majorsLoaded && studentsLoaded) {
+
+          setStatus("เชื่อมต่อฐานข้อมูลเรียบร้อยแล้ว ✓");
+
+        }
+
+      } catch (err) {
+
+        setStatus(
+          "เชื่อมต่อไม่ได้: " + err.message,
+          false
+        );
+
+      }
+
+    }
+
+    init();
+
+  </script>
+
+</body>
+</html>
